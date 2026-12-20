@@ -19,9 +19,12 @@ cp .env.example .env
 
 Generate the broker's password file (not committed - see `.gitignore`).
 All air-nodes share one `air-nodes` account (see `mosquitto/config/acl.conf` -
-it's publish-only, restricted to the `wakelanaka-airlog/air-node/#` topic
-prefix, so a compromised/misbehaving node still can't subscribe to
-anything or publish outside its own topic tree):
+it can publish only under the `wakelanaka-airlog/air-node/#` topic prefix,
+and read only the command topics `wakelanaka-airlog/air-node/+/command/#`
+(e.g. the CO2 calibration command, see `air-node/README.md`), so a
+misbehaving node still can't read other nodes' readings. Since the account
+is shared, the broker can't stop one node from reading or sending another
+room's commands - accepted for a home network):
 
 ```sh
 docker run -it --rm -v "$(pwd)/mosquitto/config:/mosquitto/config" \
@@ -42,10 +45,11 @@ docker run -it --rm -v "$(pwd)/mosquitto/config:/mosquitto/config" \
 Set this username/password in the collector's own `.env` (`MQTT_USERNAME`/
 `MQTT_PASSWORD`).
 
-Add a `dashboard` account the same way - it's read-only, scoped to
-`wakelanaka-airlog/air-node/#` only (see `acl.conf`), for the Qt6 dashboard's
-per-station "online" check (subscribes to see which rooms are actively
-publishing; see `dashboard/CLAUDE.md`):
+Add a `dashboard` account the same way - it reads
+`wakelanaka-airlog/air-node/#` (see `acl.conf`) for the Qt6 dashboard's
+per-station "online" check and calibration results, and may write only the
+command topics `wakelanaka-airlog/air-node/+/command/#` (to trigger a node's
+CO2 calibration; see `dashboard/CLAUDE.md`):
 
 ```sh
 docker run -it --rm -v "$(pwd)/mosquitto/config:/mosquitto/config" \
