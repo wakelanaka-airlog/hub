@@ -2,9 +2,9 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query
 
-from restapi.air.reading import AirReading
+from restapi.air.reading import AirHistoryBucket, AirReading
 from restapi.air.repository import AirReadingRepository
-from restapi.air.schemas import AirReadingResponse
+from restapi.air.schemas import AirHistoryBucketResponse, AirReadingResponse
 
 
 def build_rooms_router(repository: AirReadingRepository) -> APIRouter:
@@ -25,13 +25,13 @@ def build_rooms_router(repository: AirReadingRepository) -> APIRouter:
             raise HTTPException(status_code=404, detail=f"No readings for room '{room}'")
         return reading
 
-    @router.get("/{room}/history", response_model=list[AirReadingResponse])
+    @router.get("/{room}/history", response_model=list[AirHistoryBucketResponse])
     def history(
         room: str,
         start: datetime,
         end: datetime,
         limit: int = Query(default=1000, ge=1, le=10000),
-    ) -> list[AirReading]:
+    ) -> list[AirHistoryBucket]:
         if start >= end:
             raise HTTPException(status_code=400, detail="'start' must be before 'end'")
         return repository.history(room, start, end, limit)

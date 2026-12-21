@@ -1,8 +1,11 @@
 from datetime import datetime, timedelta
 
-from restapi.air.reading import AirReading
+from restapi.air.reading import AirHistoryBucket, AirReading
 
-HISTORY_TARGET_POINTS = 120
+# Buckets per requested range: about one per 2 px of the dashboard's ~1100 px
+# wide chart. Each bucket also carries the true min/max of its readings, so
+# drawn as a min/max band nothing is lost at that resolution.
+HISTORY_TARGET_POINTS = 600
 
 _MIN_BUCKET_WIDTH = timedelta(seconds=30)
 
@@ -34,17 +37,19 @@ class PostgresAirReadingRepository:
         )
         return self._to_reading(rows[0]) if rows else None
 
-    def history(self, room: str, start: datetime, end: datetime, limit: int) -> list[AirReading]:
+    def history(self, room: str, start: datetime, end: datetime, limit: int) -> list[AirHistoryBucket]:
         bucket_width = bucket_width_for_range(end - start)
         rows = self._query(
-            "SELECT room, time_bucket(%s, time) AS bucket, round(avg(co2_ppm))::integer AS co2_ppm, "
-            "avg(temperature_celsius)::real AS temperature_celsius, "
-            "avg(humidity_percent)::real AS humidity_percent "
+            "SELECT room, time_bucket(%s, time) AS bucket, "
+            "round(avg(co2_ppm))::integer, min(co2_ppm), max(co2_ppm), "
+            "avg(temperature_celsius)::real, min(temperature_celsius), max(temperature_celsius), "
+            "avg(humidity_percent)::real, min(humidity_percent), max(humidity_percent), "
+            "count(*)::integer "
             "FROM air_measurements WHERE room = %s AND time >= %s AND time <= %s "
             "GROUP BY room, bucket ORDER BY bucket ASC LIMIT %s",
             (bucket_width, room, start, end, limit),
         )
-        return [self._to_reading(row) for row in rows]
+        return [AirHistoryBucket(*row) for row in rows]
 
     def _query(self, sql: str, params: tuple = ()) -> list[tuple]:
         connection = self._pool.getconn()

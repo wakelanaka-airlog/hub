@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
-from restapi.air.reading import AirReading
+from restapi.air.reading import AirHistoryBucket, AirReading
 from restapi.app import create_app
 
 API_KEY = "test-api-key"
@@ -48,9 +48,26 @@ class FakeAirReadingRepository:
         readings = self._readings_by_room.get(room, [])
         return readings[-1] if readings else None
 
-    def history(self, room: str, start: datetime, end: datetime, limit: int) -> list[AirReading]:
+    def history(self, room: str, start: datetime, end: datetime, limit: int) -> list[AirHistoryBucket]:
         readings = self._readings_by_room.get(room, [])
-        return [r for r in readings if start <= r.time <= end][:limit]
+        return [_single_reading_bucket(r) for r in readings if start <= r.time <= end][:limit]
+
+
+def _single_reading_bucket(reading: AirReading) -> AirHistoryBucket:
+    return AirHistoryBucket(
+        room=reading.room,
+        time=reading.time,
+        co2_ppm=reading.co2_ppm,
+        co2_ppm_min=reading.co2_ppm,
+        co2_ppm_max=reading.co2_ppm,
+        temperature_celsius=reading.temperature_celsius,
+        temperature_celsius_min=reading.temperature_celsius,
+        temperature_celsius_max=reading.temperature_celsius,
+        humidity_percent=reading.humidity_percent,
+        humidity_percent_min=reading.humidity_percent,
+        humidity_percent_max=reading.humidity_percent,
+        sample_count=1,
+    )
 
 
 def _client() -> TestClient:
@@ -131,6 +148,27 @@ def test_history_returns_readings_within_the_time_range():
         LIVING_ROOM_EARLIER.co2_ppm,
         LIVING_ROOM_LATEST.co2_ppm,
     ]
+
+
+def test_history_includes_min_max_and_sample_count_per_bucket():
+    response = _client().get(
+        "/rooms/living_room/history",
+        headers=_auth_headers(),
+        params={
+            "start": "2026-01-01T00:00:00Z",
+            "end": "2026-01-01T23:59:59Z",
+        },
+    )
+
+    assert response.status_code == 200
+    first = response.json()[0]
+    assert first["co2_ppm_min"] == LIVING_ROOM_EARLIER.co2_ppm
+    assert first["co2_ppm_max"] == LIVING_ROOM_EARLIER.co2_ppm
+    assert first["temperature_celsius_min"] == LIVING_ROOM_EARLIER.temperature_celsius
+    assert first["temperature_celsius_max"] == LIVING_ROOM_EARLIER.temperature_celsius
+    assert first["humidity_percent_min"] == LIVING_ROOM_EARLIER.humidity_percent
+    assert first["humidity_percent_max"] == LIVING_ROOM_EARLIER.humidity_percent
+    assert first["sample_count"] == 1
 
 
 def test_history_respects_the_limit_parameter():

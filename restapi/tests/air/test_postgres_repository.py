@@ -127,6 +127,35 @@ def test_history_averages_readings_that_land_in_the_same_bucket():
         assert readings[0].humidity_percent == pytest.approx(41.0)
 
 
+def test_history_reports_true_min_max_and_count_per_bucket():
+    # A short peak must survive the bucketing - the average alone would hide it.
+    with PostgresContainer("timescale/timescaledb:latest-pg16", driver=None) as postgres:
+        connection = psycopg2.connect(postgres.get_connection_url())
+        _apply_sql_migrations(connection)
+        first = datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc)
+        _seed(connection, "living_room", first, 500, 20.0, 40.0)
+        _seed(connection, "living_room", first + timedelta(minutes=1), 1600, 23.5, 47.0)
+        _seed(connection, "living_room", first + timedelta(minutes=2), 540, 21.0, 42.0)
+
+        pool = ThreadedConnectionPool(1, 5, postgres.get_connection_url())
+        try:
+            repository = PostgresAirReadingRepository(pool)
+            buckets = repository.history(
+                "living_room", start=first - timedelta(days=10), end=first + timedelta(days=10), limit=1000
+            )
+        finally:
+            pool.closeall()
+
+        assert len(buckets) == 1
+        bucket = buckets[0]
+        assert bucket.sample_count == 3
+        assert (bucket.co2_ppm_min, bucket.co2_ppm, bucket.co2_ppm_max) == (500, 880, 1600)
+        assert bucket.temperature_celsius_min == pytest.approx(20.0)
+        assert bucket.temperature_celsius_max == pytest.approx(23.5)
+        assert bucket.humidity_percent_min == pytest.approx(40.0)
+        assert bucket.humidity_percent_max == pytest.approx(47.0)
+
+
 def test_history_respects_the_limit_across_buckets():
     with PostgresContainer("timescale/timescaledb:latest-pg16", driver=None) as postgres:
         connection = psycopg2.connect(postgres.get_connection_url())
