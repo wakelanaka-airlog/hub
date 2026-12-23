@@ -143,8 +143,6 @@ def test_collector_role_can_insert_air_readings_skipping_duplicates(database):
 @pytest.mark.parametrize(
     "statement",
     [
-        "SELECT * FROM air_measurements",
-        "SELECT co2_ppm FROM air_measurements",
         "DELETE FROM air_measurements",
         "UPDATE air_measurements SET co2_ppm = 0",
         "SELECT * FROM outdoor_measurements",
@@ -159,6 +157,22 @@ def test_collector_role_can_do_nothing_else(database, statement):
         with connection.cursor() as cursor:
             cursor.execute(statement)
     connection.close()
+
+
+def test_collector_role_has_table_level_grants_only(database):
+    # Column grants (SELECT (room, time)) are copied by column name to
+    # TimescaleDB's internal compressed table - on the NAS's database (built
+    # by the older migrations) that failed with 'column "room" of relation
+    # "_compressed_hypertable_2" does not exist'. Table-level grants are
+    # copied without column names.
+    admin = _connect(database, database.username, database.password)
+    with admin.cursor() as cursor:
+        cursor.execute("SELECT string_agg(privilege_type, ',' ORDER BY privilege_type) "
+                       "FROM information_schema.role_table_grants "
+                       "WHERE grantee = 'collector_writer' AND table_name = 'air_measurements'")
+        table_grants = cursor.fetchone()[0]
+    admin.close()
+    assert table_grants == "INSERT,SELECT"
 
 
 def test_collector_role_is_no_superuser(database):
@@ -184,4 +198,32 @@ def test_collector_role_script_refuses_the_superuser(database):
     assert exit_code != 0
     assert "superuser" in output.decode()
     connection = _connect(database, database.username, database.password)
+    connection.close()
+
+
+def test_collector_role_script_works_once_chunks_are_compressed(database):
+    # A real database compresses chunks after 2 days (001's policy); the
+    # grants must still apply then - this failed on the NAS, never on an
+    # empty test database.
+    admin = _connect(database, database.username, database.password)
+    admin.autocommit = True
+    with admin.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO air_measurements VALUES (now() - interval '10 days', 'kitchen', 500, 21, 45) "
+            "ON CONFLICT DO NOTHING")
+        cursor.execute("SELECT count(compress_chunk(c, true)) FROM show_chunks('air_measurements') c")
+        assert cursor.fetchone()[0] >= 1
+    admin.close()
+
+    exit_code, output = _run_script(database, "005-collector-role.sh", {
+        "COLLECTOR_DB_USER": "collector_writer", "COLLECTOR_DB_PASSWORD": COLLECTOR_PASSWORD})
+    assert exit_code == 0, output.decode()
+
+    # ...and the collector can still store a (late) reading.
+    connection = _connect(database, "collector_writer", COLLECTOR_PASSWORD)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO air_measurements (time, room, co2_ppm, temperature_celsius, humidity_percent) "
+            "VALUES (now(), 'kitchen', 600, 21, 45) ON CONFLICT (room, time) DO NOTHING")
+    connection.commit()
     connection.close()

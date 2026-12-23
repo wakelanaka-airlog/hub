@@ -12,7 +12,7 @@ the collector service, the outdoor weather service and the REST API.
 Copy `.env.example` to `.env` and fill in real values (not committed - see
 `.gitignore`). This holds the TimescaleDB superuser's credentials (used by
 the init scripts and for manual work only - no service connects with it),
-the collector's insert-only and the REST API's read-only database roles, the
+the collector's and the REST API's own database roles, the
 REST API's shared secret, and the outdoor service's database role and
 location (see "Outdoor weather" below):
 
@@ -93,8 +93,8 @@ TimescaleDB is published on port 5433 of the NAS itself only
 compose's internal network. For manual access from another machine use an
 SSH tunnel (`ssh -L 5433:127.0.0.1:5433 <nas>`). The schema
 (`air_measurements` hypertable), the read-only `restapi` role (from
-`RESTAPI_DB_USER`/`RESTAPI_DB_PASSWORD`) and the collector's insert-only
-role (from `COLLECTOR_DB_USER`/`COLLECTOR_DB_PASSWORD`) are created
+`RESTAPI_DB_USER`/`RESTAPI_DB_PASSWORD`) and the collector's role (from `COLLECTOR_DB_USER`/`COLLECTOR_DB_PASSWORD`;
+it may add and read air readings, nothing else) are created
 automatically on first startup from `timescaledb/init/`. If the database volume already existed
 before adding `002-restapi-role.sh` (init scripts only run once, against an
 empty volume), apply it by hand instead of recreating the volume:
@@ -133,7 +133,8 @@ can't fill the NAS disk.
 ## Collector database role (existing databases)
 
 The collector used to connect as the database superuser. It now has its own
-role that may only insert air readings (`timescaledb/init/005-collector-role.sh`).
+role that may only add and read air readings - not change or delete them,
+and no other table (`timescaledb/init/005-collector-role.sh`).
 A new database gets it automatically; an existing one needs it applied once:
 
 1. Add to `.env` - the name must differ from `POSTGRES_USER` (the script

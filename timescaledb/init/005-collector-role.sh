@@ -1,6 +1,7 @@
 #!/bin/bash
-# Least-privilege role for the collector: INSERT into air_measurements,
-# nothing else - it used to connect as the database superuser. Safe to run
+# Least-privilege role for the collector: INSERT into (and SELECT from)
+# air_measurements, nothing else - it used to connect as the database
+# superuser. Safe to run
 # again on an existing database (it then also updates the password, see
 # hub/README.md).
 set -euo pipefail
@@ -28,6 +29,9 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
     SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'collector_user') \gexec
     SELECT format('GRANT INSERT ON air_measurements TO %I', :'collector_user') \gexec
     -- Naming the conflict target in "ON CONFLICT (room, time) DO NOTHING"
-    -- needs SELECT on those columns - and only on those.
-    SELECT format('GRANT SELECT (room, time) ON air_measurements TO %I', :'collector_user') \gexec
+    -- needs SELECT. Table-level, not SELECT (room, time): TimescaleDB copies
+    -- column grants by name to its internal compressed table, which failed
+    -- on a database built by the older migrations ('column "room" of
+    -- relation "_compressed_hypertable_2" does not exist').
+    SELECT format('GRANT SELECT ON air_measurements TO %I', :'collector_user') \gexec
 EOSQL
