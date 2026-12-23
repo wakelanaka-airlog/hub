@@ -16,4 +16,16 @@ restapi/**/__pycache__/
 restapi/.pytest_cache/
 restapi/*.egg-info/
 
+# Python (timescaledb init tests)
+timescaledb/.venv/
+timescaledb/**/__pycache__/
+timescaledb/.pytest_cache/
+timescaledb/*.egg-info/
+
+# Python (outdoor)
+outdoor/.venv/
+outdoor/**/__pycache__/
+outdoor/.pytest_cache/
+outdoor/*.egg-info/
+
 CLAUDE.md

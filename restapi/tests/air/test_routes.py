@@ -77,7 +77,7 @@ def _client() -> TestClient:
             "bedroom": [BEDROOM_LATEST],
         }
     )
-    return TestClient(create_app(repository, api_key=API_KEY))
+    return TestClient(create_app(repository, api_key=API_KEY, outdoor_repository=None))
 
 
 def _auth_headers() -> dict[str, str]:

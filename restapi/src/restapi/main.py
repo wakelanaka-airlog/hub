@@ -5,6 +5,7 @@ from psycopg2.pool import ThreadedConnectionPool
 
 from restapi.air.postgres_repository import PostgresAirReadingRepository
 from restapi.app import create_app
+from restapi.outdoor.postgres_repository import PostgresOutdoorReadingRepository
 
 DEFAULT_PORT = 8000
 MIN_POOL_CONNECTIONS = 1
@@ -22,7 +23,11 @@ def main() -> None:
         dbname=os.environ["POSTGRES_DB"],
     )
     repository = PostgresAirReadingRepository(pool)
-    app = create_app(repository, api_key=os.environ["RESTAPI_API_KEY"])
+    app = create_app(
+        repository,
+        api_key=os.environ["RESTAPI_API_KEY"],
+        outdoor_repository=PostgresOutdoorReadingRepository(pool),
+    )
 
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("RESTAPI_PORT", DEFAULT_PORT)))
 

@@ -179,3 +179,12 @@ def test_history_respects_the_limit_across_buckets():
 
         assert len(readings) == 1
         assert readings[0].co2_ppm == 500
+
+
+def test_history_row_with_unexpected_columns_fails_loudly():
+    # Columns are mapped by name - a missing or renamed one must not silently
+    # shift values into the wrong field.
+    row = {"room": "living_room", "time": datetime(2026, 1, 1, tzinfo=timezone.utc), "co2_ppm": 500}
+
+    with pytest.raises(ValueError, match="don't match AirHistoryBucket"):
+        PostgresAirReadingRepository._to_bucket(row)

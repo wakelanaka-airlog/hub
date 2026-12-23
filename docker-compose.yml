@@ -1,7 +1,28 @@
+# Rotated logs for every container: unrotated json-file logs grow until the
+# NAS disk is full.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# The Python services write no files and need no Linux capabilities: a
+# compromised service can't change its image, gain privileges or use raw
+# sockets. /tmp stays writable (in memory) for libraries that need it.
+x-locked-down: &locked-down
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: hub-mosquitto
+    logging: *logging
     restart: unless-stopped
     ports:
       - "1884:1883"
@@ -13,6 +34,7 @@ services:
   timescaledb:
     image: timescale/timescaledb:latest-pg16
     container_name: hub-timescaledb
+    logging: *logging
     restart: unless-stopped
     command: -c timezone=Europe/Zurich
     environment:
@@ -21,8 +43,14 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       RESTAPI_DB_USER: ${RESTAPI_DB_USER}
       RESTAPI_DB_PASSWORD: ${RESTAPI_DB_PASSWORD}
+      OUTDOOR_DB_USER: ${OUTDOOR_DB_USER}
+      OUTDOOR_DB_PASSWORD: ${OUTDOOR_DB_PASSWORD}
+      COLLECTOR_DB_USER: ${COLLECTOR_DB_USER}
+      COLLECTOR_DB_PASSWORD: ${COLLECTOR_DB_PASSWORD}
+    # On the NAS itself only (manual psql, or an SSH tunnel); the services use
+    # compose's internal network.
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - timescaledb-data:/var/lib/postgresql/data
       - ./timescaledb/init:/docker-entrypoint-initdb.d
@@ -30,12 +58,14 @@ services:
   collector:
     build: ./collector
     container_name: hub-collector
+    logging: *logging
+    <<: *locked-down
     restart: unless-stopped
     environment:
       POSTGRES_HOST: timescaledb
       POSTGRES_PORT: "5432"
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${COLLECTOR_DB_USER}
+      POSTGRES_PASSWORD: ${COLLECTOR_DB_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       MQTT_BROKER_HOST: mosquitto
       MQTT_BROKER_PORT: "1883"
@@ -48,6 +78,8 @@ services:
   restapi:
     build: ./restapi
     container_name: hub-restapi
+    logging: *logging
+    <<: *locked-down
     restart: unless-stopped
     environment:
       POSTGRES_HOST: timescaledb
@@ -58,6 +90,23 @@ services:
       RESTAPI_API_KEY: ${RESTAPI_API_KEY}
     ports:
       - "8000:8000"
+    depends_on:
+      - timescaledb
+
+  outdoor:
+    build: ./outdoor
+    container_name: hub-outdoor
+    logging: *logging
+    <<: *locked-down
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: timescaledb
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${OUTDOOR_DB_USER}
+      POSTGRES_PASSWORD: ${OUTDOOR_DB_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      OUTDOOR_LATITUDE: ${OUTDOOR_LATITUDE}
+      OUTDOOR_LONGITUDE: ${OUTDOOR_LONGITUDE}
     depends_on:
       - timescaledb
 

@@ -1,4 +1,7 @@
+from dataclasses import fields
 from datetime import datetime, timedelta
+
+from psycopg2.extras import RealDictCursor
 
 from restapi.air.reading import AirHistoryBucket, AirReading
 
@@ -39,17 +42,25 @@ class PostgresAirReadingRepository:
 
     def history(self, room: str, start: datetime, end: datetime, limit: int) -> list[AirHistoryBucket]:
         bucket_width = bucket_width_for_range(end - start)
-        rows = self._query(
-            "SELECT room, time_bucket(%s, time) AS bucket, "
-            "round(avg(co2_ppm))::integer, min(co2_ppm), max(co2_ppm), "
-            "avg(temperature_celsius)::real, min(temperature_celsius), max(temperature_celsius), "
-            "avg(humidity_percent)::real, min(humidity_percent), max(humidity_percent), "
-            "count(*)::integer "
+        # Every column is aliased to its AirHistoryBucket field and read by
+        # name: a renamed or missing column fails loudly instead of silently
+        # shifting values into the wrong field.
+        rows = self._query_named(
+            "SELECT room, time_bucket(%s, time) AS time, "
+            "round(avg(co2_ppm))::integer AS co2_ppm, "
+            "min(co2_ppm) AS co2_ppm_min, max(co2_ppm) AS co2_ppm_max, "
+            "avg(temperature_celsius)::real AS temperature_celsius, "
+            "min(temperature_celsius) AS temperature_celsius_min, "
+            "max(temperature_celsius) AS temperature_celsius_max, "
+            "avg(humidity_percent)::real AS humidity_percent, "
+            "min(humidity_percent) AS humidity_percent_min, "
+            "max(humidity_percent) AS humidity_percent_max, "
+            "count(*)::integer AS sample_count "
             "FROM air_measurements WHERE room = %s AND time >= %s AND time <= %s "
-            "GROUP BY room, bucket ORDER BY bucket ASC LIMIT %s",
-            (bucket_width, room, start, end, limit),
+            "GROUP BY room, time_bucket(%s, time) ORDER BY time ASC LIMIT %s",
+            (bucket_width, room, start, end, bucket_width, limit),
         )
-        return [AirHistoryBucket(*row) for row in rows]
+        return [self._to_bucket(row) for row in rows]
 
     def _query(self, sql: str, params: tuple = ()) -> list[tuple]:
         connection = self._pool.getconn()
@@ -59,6 +70,22 @@ class PostgresAirReadingRepository:
                 return cursor.fetchall()
         finally:
             self._pool.putconn(connection)
+
+    def _query_named(self, sql: str, params: tuple = ()) -> list[dict]:
+        connection = self._pool.getconn()
+        try:
+            with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute(sql, params)
+                return cursor.fetchall()
+        finally:
+            self._pool.putconn(connection)
+
+    @staticmethod
+    def _to_bucket(row: dict) -> AirHistoryBucket:
+        expected = {field.name for field in fields(AirHistoryBucket)}
+        if set(row) != expected:
+            raise ValueError(f"history row columns {sorted(row)} don't match AirHistoryBucket {sorted(expected)}")
+        return AirHistoryBucket(**row)
 
     @staticmethod
     def _to_reading(row: tuple) -> AirReading:

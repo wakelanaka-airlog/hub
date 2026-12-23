@@ -22,6 +22,40 @@ jobs:
         working-directory: collector
         run: pytest
 
+  timescaledb-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: timescaledb
+        run: pip install -e ".[dev]"
+
+      - name: Test
+        working-directory: timescaledb
+        run: pytest
+
+  outdoor-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: outdoor
+        run: pip install -e ".[dev]"
+
+      - name: Test
+        working-directory: outdoor
+        run: pytest
+
   restapi-tests:
     runs-on: ubuntu-latest
     steps:

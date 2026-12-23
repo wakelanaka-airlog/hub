@@ -1,0 +1,35 @@
+# Weekly update PRs for dependencies with known fixes - nothing is merged
+# automatically. Security alerts also need "Dependabot alerts" switched on in
+# the repository's Settings -> Code security.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - /collector
+      - /restapi
+      - /outdoor
+      - /timescaledb
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /collector
+      - /restapi
+      - /outdoor
+    schedule:
+      interval: weekly
+
+  # eclipse-mosquitto and timescale/timescaledb in docker-compose.yml
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

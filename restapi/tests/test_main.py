@@ -30,6 +30,7 @@ def test_main_wires_the_connection_pool_and_serves_the_app(monkeypatch):
     mock_run.assert_called_once()
     _, kwargs = mock_run.call_args
     assert kwargs["host"] == "0.0.0.0"
+    assert "/outdoor/latest" in mock_run.call_args.args[0].openapi()["paths"]
     assert kwargs["port"] == 8000
 
 
